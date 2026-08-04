@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /usuarios/{uid} {
+      // Un usuario autenticado solo puede leer SU PROPIO documento.
+      allow get: if isOwner(uid);
+      // Nadie puede listar/enumerar la colección completa desde el cliente.
+      allow list: if false;
+
+      // Solo puede actualizar ultimoAccesoEn — cualquier otro campo
+      // (modulo, rol, activo, creadoEn, nombre, correo) queda protegido:
+      // affectedKeys().hasOnly(['ultimoAccesoEn']) rechaza el update si el
+      // diff toca cualquier otro campo.
+      allow update: if isOwner(uid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimoAccesoEn']);
+
+      // Esta fase no crea ni borra usuarios desde el cliente.
+      allow create, delete: if false;
+    }
+
+    // La pantalla de mapa (Fase 1) ya lee esta colección; solo requiere sesión.
+    match /pabellones/{pabellonId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Salas del Centro Quirúrgico (Fase 3); mismo patrón que pabellones.
+    match /salas/{salaId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Deniega explícitamente cualquier colección sin reglas propias todavía
+    // (incidencias, equipos, etc. se agregan en sus fases correspondientes).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
